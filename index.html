@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixel Tend</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="panel panel-controls">
+        <h1>Pixel Tend</h1>
+        <p class="lead">
+          画像の任意の横ラインを縦方向に引き伸ばして、データベンディング風の質感を作ります。
+        </p>
+
+        <label class="field">
+          <span>画像アップロード</span>
+          <div class="file-picker">
+            <label class="file-picker-button" for="imageInput">ファイルを選択</label>
+            <div class="file-picker-name" id="imageInputName">素材15.png</div>
+            <input id="imageInput" type="file" accept="image/*,.tif,.tiff" />
+          </div>
+        </label>
+
+        <label class="field">
+          <span>ライン位置 (Y)</span>
+          <input id="lineY" type="range" min="0" max="0" value="0" disabled />
+          <small id="lineYValue">0 px</small>
+        </label>
+
+        <label class="field">
+          <span>ライン角度</span>
+          <input id="lineAngle" type="range" min="-60" max="60" value="0" step="1" />
+          <small id="lineAngleValue">0 deg</small>
+        </label>
+
+        <label class="field">
+          <span>繰り返し厚み</span>
+          <input id="bandHeight" type="range" min="1" max="80" value="1" step="1" />
+          <small id="bandHeightValue">1 px</small>
+        </label>
+
+        <label class="field">
+          <span>伸ばす長さ</span>
+          <input id="stretchAmount" type="range" min="0" max="600" value="160" />
+          <small id="stretchAmountValue">160 px</small>
+        </label>
+
+        <div class="button-stack">
+          <div class="button-row button-row-pair">
+            <button id="tendBtn" type="button" disabled>Tend</button>
+            <button id="randomTendBtn" type="button" disabled>Random Tend</button>
+          </div>
+
+          <div class="button-row button-row-pair">
+            <button id="resetEditBtn" type="button" disabled>編集リセット</button>
+            <button id="zeroParamsBtn" type="button" disabled>0</button>
+          </div>
+
+          <div class="button-row button-row-full">
+            <button id="downloadBtn" type="button" disabled>PNG 保存</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel panel-preview">
+        <div class="preview-head">
+          <h2>Preview</h2>
+          <p id="status">画像を読み込んでください。</p>
+        </div>
+
+        <div class="canvas-wrap">
+          <canvas id="previewCanvas" aria-label="画像プレビュー"></canvas>
+          <div class="crosshair" id="lineMarker" aria-hidden="true"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.min.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
