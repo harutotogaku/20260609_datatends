@@ -8,8 +8,11 @@ const bandHeightInput = document.getElementById("bandHeight");
 const bandHeightValue = document.getElementById("bandHeightValue");
 const stretchAmountInput = document.getElementById("stretchAmount");
 const stretchAmountValue = document.getElementById("stretchAmountValue");
-const tendBtn = document.getElementById("tendBtn");
-const randomTendBtn = document.getElementById("randomTendBtn");
+const zoomAmountInput = document.getElementById("zoomAmount");
+const zoomAmountValue = document.getElementById("zoomAmountValue");
+const randomParamsBtn = document.getElementById("randomParamsBtn");
+const animateTendBtn = document.getElementById("animateTendBtn");
+const exportVideoBtn = document.getElementById("exportVideoBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const resetEditBtn = document.getElementById("resetEditBtn");
 const zeroParamsBtn = document.getElementById("zeroParamsBtn");
@@ -32,11 +35,22 @@ let uploadedObjectUrl = null;
 const DEFAULT_STRETCH_AMOUNT = 160;
 const DEFAULT_LINE_ANGLE = 0;
 const DEFAULT_BAND_HEIGHT = 1;
+const DEFAULT_ZOOM_AMOUNT = 100;
 const DEFAULT_SAMPLE_IMAGE = "素材15.png";
+const EXPORT_VIDEO_WIDTH = 1080;
+const EXPORT_VIDEO_HEIGHT = 1920;
+const EXPORT_VIDEO_FPS = 30;
+const EXPORT_VIDEO_SECONDS = 8;
+const PREVIEW_ANIM_BASE_MS = 1200;
+const PREVIEW_ANIM_PER_STRETCH_MS = 3;
 const PREVIEW_MAX_SIDE = 1800;
 const MAX_EXPORT_WORKING_BYTES = 850 * 1024 * 1024;
 const MAX_EXPORT_TOTAL_PIXELS = 180_000_000;
 const EXPORT_YIELD_EVERY_COLUMNS = 256;
+const VIDEO_MIME_TYPES = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+
+let controlsBaseEnabled = false;
+let controlsBusy = false;
 
 function setStatus(text) {
   statusEl.textContent = text;
@@ -54,6 +68,166 @@ function nextFrame() {
 
 function toMB(bytes) {
   return Math.round(bytes / (1024 * 1024));
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function easeInOutCubic(t) {
+  if (t < 0.5) {
+    return 4 * t * t * t;
+  }
+
+  return 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function easeInOutSmoother(t) {
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeInOutViscous(t) {
+  // Sine ease-in-out: slow start/end with a lively middle speed.
+  return 0.5 - 0.5 * Math.cos(Math.PI * t);
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function getMeltFrameState(t, baseY, baseAngle, stretchAmount, maxY) {
+  const stretchScale = easeInOutViscous(clamp(t, 0, 1));
+  const y = clamp(Math.round(baseY), 0, maxY);
+  const angle = baseAngle;
+
+  return {
+    y,
+    angle,
+    stretch: Math.round(stretchAmount * stretchScale),
+  };
+}
+
+function getSelectedVideoResolution() {
+  return { width: EXPORT_VIDEO_WIDTH, height: EXPORT_VIDEO_HEIGHT };
+}
+
+function drawCanvasFillWidthCroppedVertically(sourceCanvas, targetCanvas, targetCtx) {
+  const scale = targetCanvas.width / sourceCanvas.width;
+  const drawW = targetCanvas.width;
+  const drawH = Math.round(sourceCanvas.height * scale);
+  const offsetY = Math.floor((targetCanvas.height - drawH) / 2);
+
+  targetCtx.fillStyle = "#fff";
+  targetCtx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+  targetCtx.drawImage(sourceCanvas, 0, 0, sourceCanvas.width, sourceCanvas.height, 0, offsetY, drawW, drawH);
+}
+
+function drawCanvasFillWidthFixedAnchor(sourceCanvas, targetCanvas, targetCtx, fixedOffsetY, zoomScale = 1) {
+  const scale = (targetCanvas.width * zoomScale) / sourceCanvas.width;
+  const drawW = Math.round(targetCanvas.width * zoomScale);
+  const drawH = Math.round(sourceCanvas.height * scale);
+  const offsetX = Math.floor((targetCanvas.width - drawW) / 2);
+
+  targetCtx.fillStyle = "#fff";
+  targetCtx.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+  targetCtx.drawImage(sourceCanvas, 0, 0, sourceCanvas.width, sourceCanvas.height, offsetX, fixedOffsetY, drawW, drawH);
+}
+
+function chooseVideoMimeType() {
+  if (typeof MediaRecorder === "undefined") {
+    return null;
+  }
+
+  for (const type of VIDEO_MIME_TYPES) {
+    if (typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(type)) {
+      return type;
+    }
+  }
+
+  return "";
+}
+
+function estimateFramesForOperation(stretchAmount, angleDeg, bandHeight) {
+  const stretchFrames = Math.max(4, Math.round(Math.abs(stretchAmount) / 35));
+  const angleBoost = Math.round(Math.abs(angleDeg) / 24);
+  const bandBoost = Math.round(Math.max(0, bandHeight - 1) / 18);
+  return Math.max(4, Math.min(12, stretchFrames + angleBoost + bandBoost));
+}
+
+function estimateTimelineFrames(ops) {
+  return ops.reduce((sum, op) => sum + estimateFramesForOperation(op.stretchAmount, op.angleDeg, op.bandHeight), 0);
+}
+
+function buildTimelineFramePlan(ops, totalFrames) {
+  if (ops.length === 0) {
+    return [];
+  }
+
+  const weights = ops.map((op) => Math.max(1, estimateFramesForOperation(op.stretchAmount, op.angleDeg, op.bandHeight)));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  const raw = weights.map((w) => (w / totalWeight) * totalFrames);
+  const frames = raw.map((v) => Math.max(1, Math.floor(v)));
+
+  let used = frames.reduce((sum, v) => sum + v, 0);
+  const order = raw
+    .map((value, index) => ({ index, frac: value - Math.floor(value) }))
+    .sort((a, b) => b.frac - a.frac);
+
+  let cursor = 0;
+  while (used < totalFrames) {
+    frames[order[cursor % order.length].index] += 1;
+    used += 1;
+    cursor += 1;
+  }
+
+  while (used > totalFrames) {
+    const target = frames.findIndex((v) => v > 1);
+    if (target === -1) {
+      break;
+    }
+    frames[target] -= 1;
+    used -= 1;
+  }
+
+  return frames;
+}
+
+async function waitForFrameDeadline(startTime, frameIndex, fps) {
+  const targetTime = startTime + ((frameIndex + 1) * 1000) / fps;
+  while (performance.now() < targetTime) {
+    await nextFrame();
+  }
+}
+
+function buildPaddedBaseImageData(imageData, ops) {
+  const totalStretch = ops.reduce((sum, op) => sum + Math.max(0, Math.floor(op.stretchAmount)), 0);
+  const padYRaw = Math.max(120, Math.round(imageData.height * 0.5 + totalStretch * 0.25));
+  const padY = Math.min(1600, padYRaw);
+
+  const paddedCanvas = document.createElement("canvas");
+  paddedCanvas.width = imageData.width;
+  paddedCanvas.height = imageData.height + padY * 2;
+  const paddedCtx = paddedCanvas.getContext("2d", { willReadFrequently: true });
+
+  paddedCtx.fillStyle = "#fff";
+  paddedCtx.fillRect(0, 0, paddedCanvas.width, paddedCanvas.height);
+
+  const srcCanvas = document.createElement("canvas");
+  srcCanvas.width = imageData.width;
+  srcCanvas.height = imageData.height;
+  srcCanvas.getContext("2d").putImageData(imageData, 0, 0);
+  paddedCtx.drawImage(srcCanvas, 0, padY);
+
+  return {
+    imageData: paddedCtx.getImageData(0, 0, paddedCanvas.width, paddedCanvas.height),
+    padY,
+  };
 }
 
 function estimateExportPlan() {
@@ -126,14 +300,32 @@ function getPreviewSize(width, height) {
   };
 }
 
-function setControlsEnabled(enabled) {
+function refreshControlAvailability() {
+  const enabled = controlsBaseEnabled && !controlsBusy;
   const disabled = !enabled;
-  tendBtn.disabled = disabled;
-  randomTendBtn.disabled = disabled;
+
+  randomParamsBtn.disabled = disabled;
+  animateTendBtn.disabled = disabled;
+  exportVideoBtn.disabled = disabled;
   downloadBtn.disabled = disabled;
   resetEditBtn.disabled = disabled;
   zeroParamsBtn.disabled = disabled;
   lineYInput.disabled = disabled;
+  lineAngleInput.disabled = disabled;
+  bandHeightInput.disabled = disabled;
+  stretchAmountInput.disabled = disabled;
+  zoomAmountInput.disabled = disabled;
+  imageInput.disabled = controlsBusy;
+}
+
+function setControlsBusy(busy) {
+  controlsBusy = busy;
+  refreshControlAvailability();
+}
+
+function setControlsEnabled(enabled) {
+  controlsBaseEnabled = enabled;
+  refreshControlAvailability();
 }
 
 function updateStatusDimensions(extra = "") {
@@ -162,9 +354,11 @@ function finalizePreviewBinding(previewCanvas, fullWidth, fullHeight) {
   lineAngleInput.value = String(DEFAULT_LINE_ANGLE);
   bandHeightInput.value = String(DEFAULT_BAND_HEIGHT);
   stretchAmountInput.value = String(DEFAULT_STRETCH_AMOUNT);
+  zoomAmountInput.value = String(DEFAULT_ZOOM_AMOUNT);
   lineAngleValue.textContent = `${lineAngleInput.value} deg`;
   bandHeightValue.textContent = `${bandHeightInput.value} px`;
   stretchAmountValue.textContent = `${stretchAmountInput.value} px`;
+  zoomAmountValue.textContent = `${zoomAmountInput.value} %`;
 
   setControlsEnabled(true);
   drawImageData(currentPreviewImageData);
@@ -441,6 +635,78 @@ function applyTend() {
   updateStatusDimensions(`(ops: ${operationHistory.length})`);
 }
 
+async function animateTend() {
+  if (!currentPreviewImageData) {
+    return;
+  }
+
+  const sourceFrame = cloneImageData(currentPreviewImageData);
+  const y = Number(lineYInput.value);
+  const angle = Number(lineAngleInput.value);
+  const bandHeight = Number(bandHeightInput.value);
+  const amount = Number(stretchAmountInput.value);
+  const fps = EXPORT_VIDEO_FPS;
+  const durationMs = PREVIEW_ANIM_BASE_MS + Math.min(1800, Math.abs(amount) * PREVIEW_ANIM_PER_STRETCH_MS);
+  const frameCount = Math.max(24, Math.round((durationMs / 1000) * fps));
+  const frameInterval = durationMs / frameCount;
+  const prevHeight = currentPreviewImageData.height;
+
+  if (amount <= 0) {
+    setStatus("アニメ化するには伸ばす長さを1px以上にしてください。");
+    return;
+  }
+
+  setControlsBusy(true);
+
+  try {
+    await new Promise((resolve) => {
+      const start = performance.now();
+      let frameIndex = 0;
+
+      const tick = (now) => {
+        const expectedIndex = Math.min(frameCount - 1, Math.floor((now - start) / frameInterval));
+
+        while (frameIndex <= expectedIndex && frameIndex < frameCount) {
+          const t = frameIndex / Math.max(1, frameCount - 1);
+          const melt = getMeltFrameState(t, y, angle, amount, sourceFrame.height - 1);
+          const frame = tendImage(sourceFrame, melt.y, melt.angle, bandHeight, melt.stretch);
+
+          drawImageData(frame);
+          setStatus(`Animate Tend... ${Math.round(t * 100)}%`);
+          frameIndex += 1;
+        }
+
+        if (frameIndex < frameCount) {
+          requestAnimationFrame(tick);
+        } else {
+          resolve();
+        }
+      };
+
+      requestAnimationFrame(tick);
+    });
+
+    currentPreviewImageData = tendImage(sourceFrame, y, angle, bandHeight, amount);
+    drawImageData(currentPreviewImageData);
+
+    lineYInput.max = String(currentPreviewImageData.height - 1);
+    lineYInput.value = String(Math.min(y, currentPreviewImageData.height - 1));
+    lineYValue.textContent = `${lineYInput.value} px`;
+
+    operationHistory.push({
+      lineY: y,
+      angleDeg: angle,
+      bandHeight,
+      stretchAmount: amount,
+      previewHeightBefore: prevHeight,
+    });
+
+    updateStatusDimensions(`(animated ops: ${operationHistory.length})`);
+  } finally {
+    setControlsBusy(false);
+  }
+}
+
 function zeroParams() {
   lineYInput.value = "0";
   lineYValue.textContent = "0 px";
@@ -478,7 +744,7 @@ function ensureExportBudget(srcW, srcH, stretch) {
   }
 }
 
-async function tendCanvas(sourceCanvas, lineY, angleDeg, bandHeight, stretchAmount, onProgress) {
+async function tendCanvas(sourceCanvas, lineY, angleDeg, bandHeight, stretchAmount, onProgress, shouldYield = true) {
   const srcW = sourceCanvas.width;
   const srcH = sourceCanvas.height;
   const stretch = Math.max(0, Math.floor(stretchAmount));
@@ -557,7 +823,7 @@ async function tendCanvas(sourceCanvas, lineY, angleDeg, bandHeight, stretchAmou
       srcH - bandStart,
     );
 
-    if (x % EXPORT_YIELD_EVERY_COLUMNS === 0) {
+    if (shouldYield && x % EXPORT_YIELD_EVERY_COLUMNS === 0) {
       if (typeof onProgress === "function") {
         onProgress(x / srcW);
       }
@@ -662,6 +928,144 @@ async function exportFullResolutionImage() {
   }
 }
 
+async function exportAnimatedWebM() {
+  if (!(sourceImageEl || sourceFile || sourceRasterCanvas)) {
+    return;
+  }
+
+  if (typeof MediaRecorder === "undefined") {
+    setStatus("このブラウザでは動画書き出しに対応していません。");
+    return;
+  }
+
+  if (operationHistory.length === 0) {
+    setStatus("履歴がありません。Tendを複数回実行してからタイムライン書き出ししてください。");
+    return;
+  }
+
+  const fps = EXPORT_VIDEO_FPS;
+  const { width: outW, height: outH } = getSelectedVideoResolution();
+  const zoomScale = Number(zoomAmountInput.value) / 100;
+  const totalFrames = Math.max(30, Math.round(EXPORT_VIDEO_SECONDS * fps));
+  const framePlan = buildTimelineFramePlan(operationHistory, totalFrames);
+
+  const recordCanvas = document.createElement("canvas");
+  recordCanvas.width = outW;
+  recordCanvas.height = outH;
+  const recordCtx = recordCanvas.getContext("2d");
+
+  const stream = recordCanvas.captureStream(fps);
+  const mimeType = chooseVideoMimeType();
+  const recorderOptions = mimeType ? { mimeType } : undefined;
+  const recorder = new MediaRecorder(stream, recorderOptions);
+  const chunks = [];
+
+  recorder.addEventListener("dataavailable", (event) => {
+    if (event.data && event.data.size > 0) {
+      chunks.push(event.data);
+    }
+  });
+
+  const stopPromise = new Promise((resolve, reject) => {
+    recorder.addEventListener("stop", resolve, { once: true });
+    recorder.addEventListener(
+      "error",
+      (event) => {
+        reject(event.error || new Error("VIDEO_RECORDER_ERROR"));
+      },
+      { once: true },
+    );
+  });
+
+  setControlsBusy(true);
+  setStatus(`履歴タイムラインを書き出し中... 0% (${outW}x${outH} ${fps}fps / ~${EXPORT_VIDEO_SECONDS}s)`);
+
+  try {
+    if (!originalPreviewImageData) {
+      throw new Error("SOURCE_UNAVAILABLE");
+    }
+
+    const paddedBase = buildPaddedBaseImageData(originalPreviewImageData, operationHistory);
+    let baseImageData2 = paddedBase.imageData;
+    const initialBaseHeight = baseImageData2.height;
+
+    const fixedScale = (outW * zoomScale) / baseImageData2.width;
+    const fixedOffsetY = Math.floor(outH / 2 - (paddedBase.padY + originalPreviewImageData.height / 2) * fixedScale);
+
+    const frameCanvas = document.createElement("canvas");
+    const frameCtx = frameCanvas.getContext("2d");
+
+    recorder.start();
+    const startedAt = performance.now();
+
+    let doneFrames = 0;
+
+    for (let opIndex = 0; opIndex < operationHistory.length; opIndex += 1) {
+      const op = operationHistory[opIndex];
+      const opFrames = framePlan[opIndex] || 1;
+      const tendY = op.lineY + paddedBase.padY;
+
+      for (let i = 0; i < opFrames; i += 1) {
+        const t = i / Math.max(1, opFrames - 1);
+        const melt = getMeltFrameState(t, tendY, op.angleDeg, op.stretchAmount, baseImageData2.height - 1);
+
+        const frameImageData = tendImage(baseImageData2, melt.y, melt.angle, op.bandHeight, melt.stretch);
+        if (frameCanvas.width !== frameImageData.width || frameCanvas.height !== frameImageData.height) {
+          frameCanvas.width = frameImageData.width;
+          frameCanvas.height = frameImageData.height;
+        }
+        frameCtx.putImageData(frameImageData, 0, 0);
+        const grownHeightPx = Math.max(0, frameImageData.height - initialBaseHeight) * fixedScale;
+        const dynamicOffsetY = fixedOffsetY - Math.round(grownHeightPx * 0.18);
+        drawCanvasFillWidthFixedAnchor(frameCanvas, recordCanvas, recordCtx, dynamicOffsetY, zoomScale);
+
+        doneFrames += 1;
+        setStatus(
+          `履歴タイムラインを書き出し中... ${Math.round((doneFrames / totalFrames) * 100)}% (${opIndex + 1}/${operationHistory.length})`,
+        );
+
+        await nextFrame();
+      }
+
+      baseImageData2 = tendImage(baseImageData2, tendY, op.angleDeg, op.bandHeight, op.stretchAmount);
+    }
+
+    await nextFrame();
+    recorder.stop();
+    await stopPromise;
+
+    if (chunks.length === 0) {
+      throw new Error("VIDEO_BLOB_EMPTY");
+    }
+
+    const chosenType = mimeType || "video/webm";
+    const isMp4 = chosenType.startsWith("video/mp4");
+    const blob = new Blob(chunks, { type: chosenType });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = isMp4
+      ? `pixel-timeline-${outW}x${outH}-${fps}fps.mp4`
+      : `pixel-timeline-${outW}x${outH}-${fps}fps.webm`;
+    link.click();
+    URL.revokeObjectURL(url);
+
+    if (isMp4) {
+      setStatus(`MP4書き出し完了 ${outW} x ${outH} / ${fps}fps`);
+    } else {
+      setStatus("この環境は直接MP4録画に非対応のためWebMで保存しました。必要なら ffmpeg -i input.webm -c:v libx264 -pix_fmt yuv420p output.mp4 で変換できます。");
+    }
+  } catch (_error) {
+    setStatus("動画書き出しに失敗しました。ブラウザを更新して再試行してください。");
+  } finally {
+    stream.getTracks().forEach((track) => {
+      track.stop();
+    });
+    setControlsBusy(false);
+  }
+}
+
 imageInput.addEventListener("change", (event) => {
   const file = event.target.files?.[0];
   if (!file) {
@@ -722,18 +1126,18 @@ stretchAmountInput.addEventListener("input", () => {
   stretchAmountValue.textContent = `${stretchAmountInput.value} px`;
 });
 
-tendBtn.addEventListener("click", () => {
-  applyTend();
+zoomAmountInput.addEventListener("input", () => {
+  zoomAmountValue.textContent = `${zoomAmountInput.value} %`;
 });
 
-randomTendBtn.addEventListener("click", () => {
+randomParamsBtn.addEventListener("click", () => {
   if (!currentPreviewImageData) {
     return;
   }
 
   const randomY = Math.floor(Math.random() * currentPreviewImageData.height);
   const randomAngle = Math.floor(Math.random() * 121) - 60;
-  const randomBandHeight = Math.max(1, Math.floor(Math.random() * Math.min(80, currentPreviewImageData.height)) + 1);
+  const randomBandHeight = Math.max(1, Math.floor(Math.random() * Math.min(20, currentPreviewImageData.height)) + 1);
   const randomStretch = Math.floor(Math.random() * 401);
 
   lineYInput.value = String(randomY);
@@ -746,7 +1150,10 @@ randomTendBtn.addEventListener("click", () => {
   stretchAmountValue.textContent = `${stretchAmountInput.value} px`;
 
   updateLineMarkerVisual();
-  applyTend();
+});
+
+animateTendBtn.addEventListener("click", () => {
+  animateTend();
 });
 
 resetEditBtn.addEventListener("click", () => {
@@ -759,6 +1166,10 @@ zeroParamsBtn.addEventListener("click", () => {
 
 downloadBtn.addEventListener("click", () => {
   exportFullResolutionImage();
+});
+
+exportVideoBtn.addEventListener("click", () => {
+  exportAnimatedWebM();
 });
 
 window.addEventListener("resize", updateLineMarkerVisual);

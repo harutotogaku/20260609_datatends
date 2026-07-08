@@ -43,7 +43,7 @@
 
         <label class="field">
           <span>繰り返し厚み</span>
-          <input id="bandHeight" type="range" min="1" max="80" value="1" step="1" />
+          <input id="bandHeight" type="range" min="1" max="20" value="1" step="1" />
           <small id="bandHeightValue">1 px</small>
         </label>
 
@@ -53,19 +53,31 @@
           <small id="stretchAmountValue">160 px</small>
         </label>
 
+        <label class="field">
+          <span>Zoom (動画トリミング)</span>
+          <input id="zoomAmount" type="range" min="70" max="180" value="100" step="1" />
+          <small id="zoomAmountValue">100 %</small>
+        </label>
+
+        <div class="fixed-info">
+          <span>動画出力</span>
+          <small>1080 x 1920 / 30fps fixed</small>
+        </div>
+
         <div class="button-stack">
           <div class="button-row button-row-pair">
-            <button id="tendBtn" type="button" disabled>Tend</button>
-            <button id="randomTendBtn" type="button" disabled>Random Tend</button>
+            <button id="randomParamsBtn" type="button" disabled>ランダム化</button>
+            <button id="animateTendBtn" type="button" disabled>Animate Tend</button>
+          </div>
+
+          <div class="button-row button-row-pair">
+            <button id="downloadBtn" type="button" disabled>PNG 保存</button>
+            <button id="exportVideoBtn" type="button" disabled>Timeline MP4保存</button>
           </div>
 
           <div class="button-row button-row-pair">
             <button id="resetEditBtn" type="button" disabled>編集リセット</button>
             <button id="zeroParamsBtn" type="button" disabled>0</button>
-          </div>
-
-          <div class="button-row button-row-full">
-            <button id="downloadBtn" type="button" disabled>PNG 保存</button>
           </div>
         </div>
       </section>

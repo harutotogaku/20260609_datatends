@@ -118,6 +118,41 @@ h1 {
   color: var(--ink-soft);
 }
 
+.fixed-info {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 0.9rem;
+}
+
+.fixed-info span {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.fixed-info small {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.76rem;
+  color: var(--ink-soft);
+}
+
+.select-input {
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 0.58rem 0.7rem;
+  background: #fff;
+  color: var(--ink);
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.76rem;
+}
+
+.select-input:focus {
+  outline: 1px solid #bdbdbd;
+  outline-offset: 1px;
+}
+
 input[type="range"] {
   width: 100%;
   appearance: none;
@@ -157,10 +192,16 @@ button {
   width: 100%;
 }
 
-#tendBtn {
+#randomParamsBtn {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
+}
+
+#animateTendBtn {
+  background: #0f766e;
+  color: #fff;
+  border-color: #0f766e;
 }
 
 #downloadBtn {
@@ -168,7 +209,12 @@ button {
   color: var(--ink);
 }
 
-#randomTendBtn,
+#exportVideoBtn {
+  background: #1f3a8a;
+  color: #fff;
+  border-color: #1f3a8a;
+}
+
 #resetEditBtn,
 #zeroParamsBtn {
   background: #ffffff;
@@ -180,8 +226,16 @@ button:hover:enabled {
   background-color: #f7f7f7;
 }
 
-#tendBtn:hover:enabled {
+#randomParamsBtn:hover:enabled {
   background-color: #2a2a2a;
+}
+
+#animateTendBtn:hover:enabled {
+  background-color: #115e59;
+}
+
+#exportVideoBtn:hover:enabled {
+  background-color: #1e40af;
 }
 
 button:disabled {
@@ -260,12 +314,12 @@ input[type="range"]::-webkit-slider-runnable-track {
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 10px;
-  height: 10px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 1px solid var(--ink);
+  border: 2px solid var(--ink);
   background: #ffffff;
-  margin-top: -4.5px;
+  margin-top: -8.5px;
 }
 
 input[type="range"]::-moz-range-track {
@@ -275,10 +329,10 @@ input[type="range"]::-moz-range-track {
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  border: 1px solid var(--ink);
+  border: 2px solid var(--ink);
   background: #ffffff;
 }
 
